@@ -1,7 +1,7 @@
 # 🔓 X (Twitter) Server-Side Age-Gate & Tombstone Bypass
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-2.0.3-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
+[![Version](https://img.shields.io/badge/version-2.0.4-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-orange.svg)](#privacy--security)
 
 A lightweight, dependency-free userscript that bypasses **server-stripped EU/UK age-restricted posts** and sensitive media tombstones on X (Twitter) **without a VPN or ID upload**.
@@ -21,7 +21,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 
 ---
 
-## Features
+## 🎯 Features
 
 * **True Server-Side Bypass (No VPN Required):** Recovers posts stripped at the server level in EU/UK/regulated regions without submitting a selfie or government ID.
 * **Two Unlock Modes** (toggle from your userscript manager menu):
@@ -34,7 +34,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 
 ---
 
-## Privacy & Security
+## 🔒 Privacy & Security
 
 * **Zero External Dependencies:** No `@require` or third-party scripts.
 * **Zero Credential Access:** Never reads `document.cookie`, `auth_token`, `ct0`, or your X session data.
@@ -43,7 +43,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 
 ---
 
-## Violentmonkey Setup
+## 🚀 Violentmonkey Setup ✅
 
 If you use **Violentmonkey** on a Gecko-based browser (**Firefox, LibreWolf, Floorp, Zen**), X's strict Content Security Policy (CSP) can block userscripts under default settings. If tombstones aren't detected or the unlock button never appears:
 
@@ -56,7 +56,7 @@ If you use **Violentmonkey** on a Gecko-based browser (**Firefox, LibreWolf, Flo
 
 ---
 
-## Tampermonkey Setup (Chrome, Edge, Brave, etc.)
+## 🚀 Tampermonkey Setup
 
 If you have Tampermonkey installed but the unlock button never appears, or nothing happens when you click it, make sure the **"Allow User Scripts"** toggle is enabled.
 
@@ -66,6 +66,16 @@ This is required for userscript injection on modern Chrome-based browsers. The e
    *(Alternatively, go to `chrome://extensions/` and click **Details** on Tampermonkey.)*
 2. Find the **"Allow User Scripts"** toggle and turn it **ON**.
 3. Reload the X tab and try again.
+
+---
+
+## ⚠️ Disclaimer
+
+This is an independent open-source project and is not affiliated with X Corp., Twitter, Tampermonkey, or Violentmonkey. 
+
+The script modifies your local browser view only and relies on public third-party APIs to fetch restricted data. X may change its platform or server-side rules at any time, which may cause this script to break. 
+
+This software is provided "as is" without warranties. By using it, you are responsible for ensuring your usage complies with X's Terms of Service, local laws, and age requirements. Use at your own risk.
 
 ---
 

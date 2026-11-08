@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         X (Twitter) Server-Side Age-Gate Bypass (No VPN)
+// @name         X (Twitter) Server-Side Age-Gate Bypass
 // @namespace    https://github.com/Main-66/x-age-gate-bypass
-// @version      2.0.3
+// @version      2.0.4
 // @description  Bypass server-stripped EU/UK age-restricted posts and sensitive tombstones on X (Twitter) without a VPN or ID verification using the public FxTwitter API. Default: unlock button below the tweet. Auto-unlock: replaces the tombstone in place.
 // @author       Main-66
 // @license      MIT
@@ -255,14 +255,23 @@
 
       const state = cellState.get(cell);
       if (state) {
-        if (cell.contains(state.el)) {
-          // Still our content — ensure tombstone stays hidden (React re-render guard)
-          if (state.tombstone && cell.contains(state.tombstone) && state.tombstone.style.display !== 'none') {
+        const currentId = extractTweetId(cell);
+        if (currentId === state.tweetId && cell.contains(state.el)) {
+          // Same tweet, our content still present — keep tombstone hidden
+          if (
+            state.tombstone &&
+            cell.contains(state.tombstone) &&
+            state.tombstone.style.display !== 'none'
+          ) {
             state.tombstone.style.display = 'none';
           }
           continue;
         }
-        // Cell was recycled — clear stale state
+        // Cell was recycled for a different tweet, or our element was removed
+        if (state.el.isConnected) state.el.remove();
+        if (state.tombstone && state.tombstone.isConnected) {
+          state.tombstone.style.display = '';
+        }
         cellState.delete(cell);
       }
 
@@ -280,7 +289,6 @@
     if (menuId !== null && typeof GM_unregisterMenuCommand !== 'undefined') {
       try { GM_unregisterMenuCommand(menuId); } catch {}
     }
-    const modeLabel = autoUnlock ? 'in-place replacement' : 'button below';
     menuId = GM_registerMenuCommand(
       `${autoUnlock ? '✅' : '❌'} Auto-Unlock Tombstones`,
       () => {
