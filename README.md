@@ -1,7 +1,7 @@
 # 🔓 X (Twitter) Server-Side Age-Gate & Tombstone Bypass
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-2.0.4-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
+[![Version](https://img.shields.io/badge/version-2.1.1-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-orange.svg)](#privacy--security)
 
 A lightweight, dependency-free userscript that bypasses **server-stripped EU/UK age-restricted posts** and sensitive media tombstones on X (Twitter) **without a VPN or ID upload**.

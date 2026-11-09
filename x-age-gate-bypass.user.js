@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X (Twitter) Server-Side Age-Gate Bypass
 // @namespace    https://github.com/Main-66/x-age-gate-bypass
-// @version      2.0.4
+// @version      2.1.1
 // @description  Bypass server-stripped EU/UK age-restricted posts and sensitive tombstones on X (Twitter) without a VPN or ID verification using the public FxTwitter API. Default: unlock button below the tweet. Auto-unlock: replaces the tombstone in place.
 // @author       Main-66
 // @license      MIT
@@ -29,7 +29,7 @@
   let autoUnlock = GM_getValue(AUTO_UNLOCK_KEY, false);
   let menuId = null;
 
-  const GATE_REGEX = /age-restricted|verify your age|age verification|adult content|sensitive content|content warning|date of birth|before you view|isn't available|not available in your/i;
+  const GATE_REGEX = /age-restricted|verify your age|age verification|adult content|sensitive content|content warning|date of birth|before you view|isn't available|not available in your|age restricted/i;
   const TWEET_URL_REGEX = /\/status\/(\d+)/;
   const ACTION_LABEL_REGEX = /^(reply|like|repost|retweet|bookmark|share|quote|more|view post|copy link)/i;
 
@@ -71,19 +71,28 @@
     return p;
   };
 
-  // ---------- Extract tweet ID ----------
+  // ---------- Extract Tweet ID (Aggressive Fallbacks) ----------
   const extractTweetId = (node) => {
     const cell =
       node.closest('[data-testid="cellInnerDiv"]') ||
       node.closest('article') ||
       node;
 
+    // 1. Look for standard links
     for (const a of cell.querySelectorAll('a[href*="/status/"]')) {
       const m = (a.getAttribute('href') || '').match(TWEET_URL_REGEX);
       if (m) return m[1];
     }
+
+    // 2. Check the current URL (if we are on a single post page)
     const urlMatch = location.pathname.match(TWEET_URL_REGEX);
-    return urlMatch ? urlMatch[1] : null;
+    if (urlMatch) return urlMatch[1];
+
+    // 3. Fallback: Search the cell's outer HTML for any hidden /status/12345 pattern
+    const htmlMatch = cell.outerHTML.match(TWEET_URL_REGEX);
+    if (htmlMatch) return htmlMatch[1];
+
+    return null;
   };
 
   // ---------- Structural detector (never hide these) ----------
@@ -224,7 +233,6 @@
     const btn = createUnlockButton(tweetId, cell);
 
     if (autoUnlock) {
-      // AUTO MODE: replace tombstone in place
       const tombstone = findTombstoneContainer(cell);
       if (tombstone && tombstone.parentElement) {
         tombstone.parentElement.insertBefore(btn, tombstone);
@@ -235,19 +243,85 @@
       cellState.set(cell, { tweetId, el: btn, tombstone: tombstone || null });
       setTimeout(() => unlockTarget(btn, tweetId, cell), 150);
     } else {
-      // DEFAULT MODE: button below the tweet (bottom of cell)
       cell.appendChild(btn);
       cellState.set(cell, { tweetId, el: btn, tombstone: null });
     }
   };
 
-  // ---------- Scanner ----------
+  // ---------- Profile Age-Gate Handler ----------
+  const checkProfileGate = () => {
+    const pathParts = location.pathname.split('/').filter(Boolean);
+    if (pathParts.length !== 1) return;
+    const username = pathParts[0];
+
+    if (['home', 'explore', 'notifications', 'messages', 'settings', 'i'].includes(username)) return;
+
+    const primaryCol = document.querySelector('[data-testid="primaryColumn"]');
+    if (!primaryCol) return;
+
+    const isProfileGate = Array.from(primaryCol.querySelectorAll('h1, h2, div')).some(
+      (el) => el.textContent.trim() === 'Age-restricted account'
+    );
+    if (!isProfileGate) return;
+
+    if (primaryCol.querySelector('[data-x-agegate-profile="1"]')) return;
+
+    const btn = document.createElement('a');
+    btn.href = `https://fixupx.com/${username}`;
+    btn.target = '_blank';
+    btn.rel = 'noopener noreferrer';
+    btn.dataset.xAgegateProfile = '1';
+    btn.textContent = `🔓 View Profile on FixupX`;
+    btn.style.cssText = 'display:inline-block;margin:20px auto;padding:10px 20px;border-radius:999px;border:1px solid #1d9bf0;background:#1d9bf0;color:#fff;text-decoration:none;cursor:pointer;font-weight:700;font-size:15px;text-align:center;';
+
+    const wrapper = document.createElement('div');
+    wrapper.style.textAlign = 'center';
+    wrapper.appendChild(btn);
+
+    const heading = Array.from(primaryCol.querySelectorAll('h1, h2, span')).find(el => el.textContent === 'Age-restricted account');
+    if (heading) {
+        const container = heading.closest('div[dir="ltr"]')?.parentElement || heading.parentElement;
+        container.appendChild(wrapper);
+    } else {
+        primaryCol.appendChild(wrapper);
+    }
+  };
+
+  // ---------- Ultimate Robust Scanner ----------
   const scanDOM = () => {
     if (document.visibilityState === 'hidden') return;
 
-    const cells = document.querySelectorAll(
-      '[data-testid="cellInnerDiv"], [data-testid="primaryColumn"] article, [role="alert"]'
-    );
+    checkProfileGate();
+
+    // 1. Try standard containers first (fast)
+    let cells = Array.from(document.querySelectorAll(
+      '[data-testid="cellInnerDiv"], article, [role="alert"], [data-testid="tweet"]'
+    ));
+
+    // 2. Fallback: Find the gate by its text, in case X changed the container structure entirely.
+    // We only look at elements with very few children to keep this performant.
+    const allTextNodes = document.querySelectorAll('div, span');
+    for (const el of allTextNodes) {
+      if (el.children.length > 3) continue; // Skip large wrappers
+      const text = el.textContent || '';
+      if (GATE_REGEX.test(text)) {
+        // Walk up to find a suitable container
+        let container = el;
+        while (container.parentElement && container.parentElement.tagName !== 'BODY') {
+          if (container.matches('[data-testid="cellInnerDiv"], article, [role="alert"], [data-testid="tweet"]')) {
+            break;
+          }
+          container = container.parentElement;
+        }
+        // If we couldn't find a structural container, just use the element's grandparent
+        if (container === document.body) {
+          container = el.parentElement?.parentElement;
+        }
+        if (container && !cells.includes(container)) {
+          cells.push(container);
+        }
+      }
+    }
 
     for (const cell of cells) {
       const inner = cell.closest('[data-testid="cellInnerDiv"]');
@@ -256,28 +330,30 @@
       const state = cellState.get(cell);
       if (state) {
         const currentId = extractTweetId(cell);
-        if (currentId === state.tweetId && cell.contains(state.el)) {
-          // Same tweet, our content still present — keep tombstone hidden
-          if (
-            state.tombstone &&
-            cell.contains(state.tombstone) &&
-            state.tombstone.style.display !== 'none'
-          ) {
+
+        // Only cleanup if we definitely found a DIFFERENT tweet ID, or our element is gone.
+        if ((currentId && currentId !== state.tweetId) || !cell.contains(state.el)) {
+          if (state.el.isConnected) state.el.remove();
+          if (state.tombstone && state.tombstone.isConnected) {
+            state.tombstone.style.display = '';
+          }
+          cellState.delete(cell);
+        } else {
+          // Same tweet, still contains our element
+          if (state.tombstone && cell.contains(state.tombstone) && state.tombstone.style.display !== 'none') {
             state.tombstone.style.display = 'none';
           }
           continue;
         }
-        // Cell was recycled for a different tweet, or our element was removed
-        if (state.el.isConnected) state.el.remove();
-        if (state.tombstone && state.tombstone.isConnected) {
-          state.tombstone.style.display = '';
-        }
-        cellState.delete(cell);
       }
 
       if (!GATE_REGEX.test(cell.textContent || '')) continue;
+
       const tweetId = extractTweetId(cell);
-      if (!tweetId) continue;
+      if (!tweetId) {
+        log('Gate detected but no Tweet ID found in:', cell);
+        continue;
+      }
 
       injectUnlock(cell, tweetId);
     }
@@ -296,7 +372,6 @@
         GM_setValue(AUTO_UNLOCK_KEY, autoUnlock);
         refreshMenu();
         log('autoUnlock =', autoUnlock, '→ placement:', autoUnlock ? 'in-place' : 'below');
-        log('Note: existing posts keep their current placement. New posts use the new mode.');
       }
     );
   };
