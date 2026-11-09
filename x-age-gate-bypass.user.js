@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X (Twitter) Server-Side Age-Gate Bypass
 // @namespace    https://github.com/Main-66/x-age-gate-bypass
-// @version      2.1.1
+// @version      2.1.2
 // @description  Bypass server-stripped EU/UK age-restricted posts and sensitive tombstones on X (Twitter) without a VPN or ID verification using the public FxTwitter API. Default: unlock button below the tweet. Auto-unlock: replaces the tombstone in place.
 // @author       Main-66
 // @license      MIT
@@ -83,7 +83,7 @@
       const m = (a.getAttribute('href') || '').match(TWEET_URL_REGEX);
       if (m) return m[1];
     }
-
+    
     // 2. Check the current URL (if we are on a single post page)
     const urlMatch = location.pathname.match(TWEET_URL_REGEX);
     if (urlMatch) return urlMatch[1];
@@ -230,6 +230,9 @@
 
   // ---------- Injection (mode-dependent) ----------
   const injectUnlock = (cell, tweetId) => {
+    // FINAL SAFEGUARD: If this container or any child already has our button, abort.
+    if (cell.querySelector('[data-x-agegate="1"]')) return;
+
     const btn = createUnlockButton(tweetId, cell);
 
     if (autoUnlock) {
@@ -251,9 +254,9 @@
   // ---------- Profile Age-Gate Handler ----------
   const checkProfileGate = () => {
     const pathParts = location.pathname.split('/').filter(Boolean);
-    if (pathParts.length !== 1) return;
+    if (pathParts.length !== 1) return; 
     const username = pathParts[0];
-
+    
     if (['home', 'explore', 'notifications', 'messages', 'settings', 'i'].includes(username)) return;
 
     const primaryCol = document.querySelector('[data-testid="primaryColumn"]');
@@ -277,7 +280,7 @@
     const wrapper = document.createElement('div');
     wrapper.style.textAlign = 'center';
     wrapper.appendChild(btn);
-
+    
     const heading = Array.from(primaryCol.querySelectorAll('h1, h2, span')).find(el => el.textContent === 'Age-restricted account');
     if (heading) {
         const container = heading.closest('div[dir="ltr"]')?.parentElement || heading.parentElement;
@@ -293,19 +296,17 @@
 
     checkProfileGate();
 
-    // 1. Try standard containers first (fast)
+    // 1. Gather standard containers
     let cells = Array.from(document.querySelectorAll(
       '[data-testid="cellInnerDiv"], article, [role="alert"], [data-testid="tweet"]'
     ));
 
-    // 2. Fallback: Find the gate by its text, in case X changed the container structure entirely.
-    // We only look at elements with very few children to keep this performant.
+    // 2. Fallback text search
     const allTextNodes = document.querySelectorAll('div, span');
     for (const el of allTextNodes) {
-      if (el.children.length > 3) continue; // Skip large wrappers
+      if (el.children.length > 3) continue;
       const text = el.textContent || '';
       if (GATE_REGEX.test(text)) {
-        // Walk up to find a suitable container
         let container = el;
         while (container.parentElement && container.parentElement.tagName !== 'BODY') {
           if (container.matches('[data-testid="cellInnerDiv"], article, [role="alert"], [data-testid="tweet"]')) {
@@ -313,7 +314,6 @@
           }
           container = container.parentElement;
         }
-        // If we couldn't find a structural container, just use the element's grandparent
         if (container === document.body) {
           container = el.parentElement?.parentElement;
         }
@@ -323,15 +323,17 @@
       }
     }
 
-    for (const cell of cells) {
-      const inner = cell.closest('[data-testid="cellInnerDiv"]');
-      if (inner && inner !== cell) continue;
+    // 3. Deduplicate nested containers (keep only the innermost specific container)
+    cells = cells.filter((cell) => {
+      return !cells.some((other) => other !== cell && cell.contains(other));
+    });
 
+    for (const cell of cells) {
       const state = cellState.get(cell);
       if (state) {
         const currentId = extractTweetId(cell);
-
-        // Only cleanup if we definitely found a DIFFERENT tweet ID, or our element is gone.
+        
+        // Cleanup logic
         if ((currentId && currentId !== state.tweetId) || !cell.contains(state.el)) {
           if (state.el.isConnected) state.el.remove();
           if (state.tombstone && state.tombstone.isConnected) {
@@ -339,7 +341,6 @@
           }
           cellState.delete(cell);
         } else {
-          // Same tweet, still contains our element
           if (state.tombstone && cell.contains(state.tombstone) && state.tombstone.style.display !== 'none') {
             state.tombstone.style.display = 'none';
           }
@@ -347,13 +348,13 @@
         }
       }
 
-      if (!GATE_REGEX.test(cell.textContent || '')) continue;
+      // Safeguard: skip if this cell or any child already has our UI
+      if (cell.querySelector('[data-x-agegate="1"]')) continue;
 
+      if (!GATE_REGEX.test(cell.textContent || '')) continue;
+      
       const tweetId = extractTweetId(cell);
-      if (!tweetId) {
-        log('Gate detected but no Tweet ID found in:', cell);
-        continue;
-      }
+      if (!tweetId) continue;
 
       injectUnlock(cell, tweetId);
     }
