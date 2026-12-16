@@ -1,7 +1,7 @@
 # 🔓 X (Twitter) Server-Side Age-Gate & Tombstone Bypass
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-2.1.2-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
+[![Version](https://img.shields.io/badge/version-2.1.5-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-orange.svg)](#privacy--security)
 
 A lightweight, dependency-free userscript that bypasses **server-stripped EU/UK age-restricted posts** and sensitive media tombstones on X (Twitter) **without a VPN or ID upload**.
@@ -17,7 +17,7 @@ Most X age-bypass userscripts work by hooking `window.fetch` or `XMLHttpRequest`
 
 However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** enforcement, X applies **server-side payload stripping**. When X detects an EU/UK IP address on an unverified account, its backend deletes the `tweet` object, text, and media URLs from the GraphQL JSON response before sending it to your browser, returning an empty `TweetTombstone` banner instead. No client-side GraphQL hook can recover data that X's server refused to send.
 
-**How this script solves it:** When it detects a restricted tombstone banner on your timeline or post page, it queries the public, non-EU **FxTwitter API** (`api.fxtwitter.com`) using the Tweet ID and renders the stripped text, photos, videos, GIFs, and quoted posts directly inside your X feed.
+**How this script solves it:** When it detects a restricted tombstone banner on your timeline or post page, it queries the public, non-EU **FxTwitter API** (`api.fxtwitter.com`) using the Tweet ID — falling back to the **VxTwitter mirror** (`api.vxtwitter.com`) when FxTwitter returns `NOT_FOUND` for a post that exists — and renders the stripped text, photos, videos, GIFs, and quoted posts directly inside your X feed.
 
 ---
 
@@ -30,6 +30,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 * **Preserves Native Actions:** In both modes, the original post's author header and the reply / repost / like / bookmark / share / menu buttons are never hidden or replaced.
 * **Force-Unlock Menu Command:** Adds a `🔓 Force-Unlock Current Post URL` command to the userscript manager menu as a manual fallback if X updates its DOM structure.
 * **Full Media & Quote Support:** Renders multi-photo grids, native HTML5 video/GIF players, post text, and nested quoted tweets in native X dark-mode styling.
+* **Media-Only Mode (on by default):** Unlocked cards show only the photos/videos/GIFs — author header and post text are hidden. Toggle `✅ Media Only (hide text)` from your userscript manager menu to restore full text; text-only posts (no media) still show their text so a card is never blank.
 * **SPA-Aware Scanning:** Re-scans on X's internal navigation (`pushState` / `popstate`), on DOM mutations, and on a 3-second safety interval, so tombstones are detected wherever you scroll.
 
 ---
@@ -39,7 +40,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 * **Zero External Dependencies:** No `@require` or third-party scripts.
 * **Zero Credential Access:** Never reads `document.cookie`, `auth_token`, `ct0`, or your X session data.
 * **XSS-Hardened DOM Construction:** Uses strict `document.createElement` and `textContent` assignments with zero `innerHTML` calls.
-* **Scoped Network Access:** Strictly limited via `@connect api.fxtwitter.com` to fetch public post metadata by ID when triggered.
+* **Scoped Network Access:** Strictly limited via `@connect api.fxtwitter.com` and `@connect api.vxtwitter.com` (fallback only) to fetch public post metadata by ID when triggered.
 
 ---
 

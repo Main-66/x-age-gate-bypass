@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X (Twitter) Server-Side Age-Gate Bypass
 // @namespace    https://github.com/Main-66/x-age-gate-bypass
-// @version      2.1.2
-// @description  Bypass server-stripped EU/UK age-restricted posts and sensitive tombstones on X (Twitter) without a VPN or ID verification using the public FxTwitter API. Default: unlock button below the tweet. Auto-unlock: replaces the tombstone in place.
+// @version      2.1.5
+// @description  Bypass server-stripped EU/UK age-restricted posts and sensitive tombstones on X (Twitter) without a VPN or ID verification using the public FxTwitter API (with VxTwitter fallback on NOT_FOUND). Default: unlock button below the tweet. Auto-unlock: replaces the tombstone in place. Unlocked cards are media-only by default (toggle from the userscript menu).
 // @author       Main-66
 // @license      MIT
 // @homepageURL  https://github.com/Main-66/x-age-gate-bypass
@@ -13,6 +13,7 @@
 // @match        https://twitter.com/*
 // @icon         https://abs.twimg.com/responsive-web/client-web/icon-ios.77d25eba.png
 // @connect      api.fxtwitter.com
+// @connect      api.vxtwitter.com
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -26,8 +27,11 @@
   'use strict';
 
   const AUTO_UNLOCK_KEY = 'xfx_auto_unlock';
+  const MEDIA_ONLY_KEY = 'xfx_media_only';
   let autoUnlock = GM_getValue(AUTO_UNLOCK_KEY, false);
+  let mediaOnly = GM_getValue(MEDIA_ONLY_KEY, true);
   let menuId = null;
+  let mediaMenuId = null;
 
   const GATE_REGEX = /age-restricted|verify your age|age verification|adult content|sensitive content|content warning|date of birth|before you view|isn't available|not available in your|age restricted/i;
   const TWEET_URL_REGEX = /\/status\/(\d+)/;
@@ -40,35 +44,141 @@
   const log = (...a) => console.log('[X-AgeGate]', ...a);
 
   // ---------- Fetch ----------
-  const fetchFxTweetRaw = (tweetId) =>
+  const makeFetchError = (message, status) => {
+    const err = new Error(message);
+    err.status = status;
+    return err;
+  };
+
+  const fetchJson = (url) =>
     new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: 'GET',
-        url: `https://api.fxtwitter.com/status/${tweetId}`,
+        url,
         headers: { Accept: 'application/json' },
         timeout: 15000,
         onload: (res) => {
           try {
-            const data = JSON.parse(res.responseText);
-            if (data?.code === 200 && data?.tweet) resolve(data.tweet);
-            else reject(new Error(data?.message || 'Post unavailable or private'));
+            resolve({ status: res.status, data: JSON.parse(res.responseText) });
           } catch {
-            reject(new Error('Failed to parse API response'));
+            reject(makeFetchError('Failed to parse API response', res.status));
           }
         },
         onerror: () =>
-          reject(new Error('Network request blocked — check @connect and Tampermonkey "Site Access"')),
-        ontimeout: () => reject(new Error('Request timed out')),
+          reject(makeFetchError('Network request blocked — check @connect and Tampermonkey "Site Access"', 0)),
+        ontimeout: () => reject(makeFetchError('Request timed out', 'TIMEOUT')),
       });
     });
 
-  const fetchFxTweet = (tweetId) => {
+  const fetchFxTweetRaw = async (tweetId) => {
+    const { status, data } = await fetchJson(`https://api.fxtwitter.com/status/${tweetId}`);
+    if (data?.code === 200 && data?.tweet) return data.tweet;
+    throw makeFetchError(data?.message || `HTTP ${status}`, status || data?.code);
+  };
+
+  // VxTwitter uses a different JSON shape; normalize it to the FxTwitter
+  // shape buildTweetCard expects so the mirror can act as a fallback.
+  const normalizeVxTweet = (data) => {
+    if (!data || typeof data !== 'object') return null;
+    if (data.tweet) return data.tweet;
+    if (!data.tweetID && !data.user_screen_name) return null;
+    const mediaAll =
+      Array.isArray(data.media_extended) && data.media_extended.length
+        ? data.media_extended
+            .map((m) => ({
+              type: m.type === 'image' ? 'photo' : m.type === 'animated_gif' ? 'gif' : m.type,
+              url: m.url,
+            }))
+            .filter((m) => m.url)
+        : (data.mediaURLs || []).map((url) => ({
+            type: /\.mp4(\?|$)/i.test(url) ? 'video' : 'photo',
+            url,
+          }));
+    return {
+      id: String(data.tweetID || data.id || ''),
+      text: data.text || '',
+      author: {
+        name: data.user_name || 'User',
+        screen_name: data.user_screen_name || 'unknown',
+        avatar_url: data.user_profile_image_url || '',
+      },
+      media: { all: mediaAll },
+      quote: data.qrt ? normalizeVxTweet(data.qrt) : null,
+    };
+  };
+
+  const fetchVxTweetRaw = async (tweetId) => {
+    const { status, data } = await fetchJson(`https://api.vxtwitter.com/status/${tweetId}`);
+    const tweet = normalizeVxTweet(data);
+    if (tweet?.id) return tweet;
+    throw makeFetchError(data?.message || data?.error || 'NOT_FOUND', status === 200 ? 404 : status);
+  };
+
+  const waitWithCountdown = async (ms, onWait) => {
+    const deadline = Date.now() + ms;
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      if (onWait) onWait(Math.ceil(remaining / 1000));
+      await new Promise((r) => setTimeout(r, Math.min(250, remaining)));
+    }
+    if (onWait) onWait(0);
+  };
+
+  const fetchFxTweetWithRetry = async (tweetId, onRetryWait) => {
+    try {
+      return await fetchFxTweetRaw(tweetId);
+    } catch (err) {
+      // Some tweets FxTwitter consistently NOT_FOUNDs while the VxTwitter
+      // mirror resolves them right away (FxTwitter can also 401/403/5xx
+      // depending on client). Try the mirror before waiting.
+      try {
+        const tweet = await fetchVxTweetRaw(tweetId);
+        log('FxTwitter failed, using VxTwitter fallback', tweetId, err.status, err.message);
+        return tweet;
+      } catch {
+        // Fall through to the delayed FxTwitter retry below.
+      }
+      // Cold FxTwitter IDs can also succeed once FxTwitter caches the tweet.
+      await waitWithCountdown(2500, onRetryWait);
+      try {
+        return await fetchFxTweetRaw(tweetId);
+      } catch (secondErr) {
+        try {
+          return await fetchVxTweetRaw(tweetId);
+        } catch {
+          throw secondErr;
+        }
+      }
+    }
+  };
+
+  // Cache in-flight/successful fetches only. Failures are evicted at once so
+  // "Click to retry" makes a fresh request instead of replaying the error for 60s.
+  const fetchFxTweet = (tweetId, onRetryWait) => {
     if (fetchCache.has(tweetId)) return fetchCache.get(tweetId);
-    const p = fetchFxTweetRaw(tweetId).finally(() => {
-      setTimeout(() => fetchCache.delete(tweetId), 60_000);
-    });
+    let p;
+    p = (async () => {
+      try {
+        const tweet = await fetchFxTweetWithRetry(tweetId, onRetryWait);
+        setTimeout(() => {
+          if (fetchCache.get(tweetId) === p) fetchCache.delete(tweetId);
+        }, 60_000);
+        return tweet;
+      } catch (err) {
+        if (fetchCache.get(tweetId) === p) fetchCache.delete(tweetId);
+        throw err;
+      }
+    })();
     fetchCache.set(tweetId, p);
     return p;
+  };
+
+  const formatFetchError = (err, tweetId) => {
+    if (err.status === 404) {
+      return `NOT_FOUND (404) · id ${tweetId} — deleted, protected, or not cached yet`;
+    }
+    return err.message || 'Fetch failed';
   };
 
   // ---------- Extract Tweet ID (Aggressive Fallbacks) ----------
@@ -128,11 +238,17 @@
   };
 
   // ---------- Rendering ----------
-  const renderMediaList = (container, mediaList) => {
+  const hasRenderableMedia = (tweet) =>
+    Array.isArray(tweet?.media?.all) &&
+    tweet.media.all.some(
+      (m) => m?.url && (m.type === 'photo' || m.type === 'video' || m.type === 'gif'),
+    );
+
+  const renderMediaList = (container, mediaList, compact = false) => {
     if (!Array.isArray(mediaList) || mediaList.length === 0) return;
     const grid = document.createElement('div');
     grid.style.cssText =
-      'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px;';
+      `display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:${compact ? 0 : 10}px;`;
 
     for (const m of mediaList) {
       if (m.type === 'photo') {
@@ -170,27 +286,40 @@
       ? 'padding:12px;border:1px solid #2f3336;border-radius:10px;background:#000;color:#e7e9ea;margin-top:10px;'
       : 'padding:14px;border:1px solid #1d9bf0;border-radius:12px;background:#16181c;color:#e7e9ea;font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;margin:10px 0;';
 
-    const header = document.createElement('div');
-    header.style.cssText = 'font-size:13px;color:#71767b;margin-bottom:8px;';
+    const hasMedia = hasRenderableMedia(tweet);
+    const quoteHasMedia = !isQuote && tweet.quote ? hasRenderableMedia(tweet.quote) : false;
+    // Media-only hides author/text when this post (or its quote) has media to
+    // show; text-only posts fall back to text so the card is never blank.
+    const showTextHeader = !mediaOnly || (!hasMedia && !quoteHasMedia);
 
-    const authorStrong = document.createElement('strong');
-    authorStrong.style.color = '#e7e9ea';
-    authorStrong.textContent = `${tweet.author?.name || 'User'} (@${tweet.author?.screen_name || 'unknown'})`;
+    if (showTextHeader) {
+      const header = document.createElement('div');
+      header.style.cssText = 'font-size:13px;color:#71767b;margin-bottom:8px;';
 
-    header.textContent = isQuote ? '💬 Quoted: ' : '🔓 ';
-    header.appendChild(authorStrong);
-    card.appendChild(header);
+      const authorStrong = document.createElement('strong');
+      authorStrong.style.color = '#e7e9ea';
+      authorStrong.textContent = `${tweet.author?.name || 'User'} (@${tweet.author?.screen_name || 'unknown'})`;
 
-    if (tweet.text) {
-      const textEl = document.createElement('div');
-      textEl.style.cssText =
-        'white-space:pre-wrap;font-size:15px;line-height:1.45;color:#e7e9ea;word-break:break-word;';
-      textEl.textContent = tweet.text;
-      card.appendChild(textEl);
+      header.textContent = isQuote ? '💬 Quoted: ' : '🔓 ';
+      header.appendChild(authorStrong);
+      card.appendChild(header);
+
+      if (tweet.text) {
+        const textEl = document.createElement('div');
+        textEl.style.cssText =
+          'white-space:pre-wrap;font-size:15px;line-height:1.45;color:#e7e9ea;word-break:break-word;';
+        textEl.textContent = tweet.text;
+        card.appendChild(textEl);
+      }
     }
 
-    renderMediaList(card, tweet.media?.all);
-    if (tweet.quote && !isQuote) card.appendChild(buildTweetCard(tweet.quote, true));
+    renderMediaList(card, tweet.media?.all, mediaOnly && hasMedia);
+    if (tweet.quote && !isQuote) {
+      // In media-only mode, skip a text-only quote when media already shown.
+      if (!(mediaOnly && hasMedia && !quoteHasMedia)) {
+        card.appendChild(buildTweetCard(tweet.quote, true));
+      }
+    }
 
     return card;
   };
@@ -201,14 +330,21 @@
     btn.disabled = true;
     btn.textContent = '⏳ Fetching from api.fxtwitter.com…';
     try {
-      const tweet = await fetchFxTweet(tweetId);
+      const tweet = await fetchFxTweet(tweetId, (seconds) => {
+        if (!btn.isConnected) return;
+        btn.textContent =
+          seconds > 0
+            ? `⏳ Not cached yet — retrying in ${seconds}s…`
+            : '⏳ Fetching from api.fxtwitter.com…';
+      });
       const card = buildTweetCard(tweet);
       btn.replaceWith(card);
       const state = cellState.get(cell);
       if (state) state.el = card;
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = `❌ ${err.message} — Click to retry`;
+      btn.textContent = `❌ ${formatFetchError(err, tweetId)} — Click to retry`;
+      log('Unlock failed', tweetId, err.status, err.message);
     }
   };
 
@@ -377,9 +513,26 @@
     );
   };
 
+  const refreshMediaMenu = () => {
+    if (typeof GM_registerMenuCommand === 'undefined') return;
+    if (mediaMenuId !== null && typeof GM_unregisterMenuCommand !== 'undefined') {
+      try { GM_unregisterMenuCommand(mediaMenuId); } catch {}
+    }
+    mediaMenuId = GM_registerMenuCommand(
+      `${mediaOnly ? '✅' : '❌'} Media Only (hide text)`,
+      () => {
+        mediaOnly = !mediaOnly;
+        GM_setValue(MEDIA_ONLY_KEY, mediaOnly);
+        refreshMediaMenu();
+        log('mediaOnly =', mediaOnly, '— applies to newly unlocked posts');
+      }
+    );
+  };
+
   const setupMenu = () => {
     if (typeof GM_registerMenuCommand === 'undefined') return;
     refreshMenu();
+    refreshMediaMenu();
     GM_registerMenuCommand('🔓 Force-Unlock Current Post URL', async () => {
       const m = location.pathname.match(TWEET_URL_REGEX);
       if (!m) {
@@ -422,7 +575,7 @@
 
   // ---------- Init ----------
   const init = () => {
-    log('Initializing — mode:', autoUnlock ? 'in-place' : 'below');
+    log('Initializing — mode:', autoUnlock ? 'in-place' : 'below', '| mediaOnly:', mediaOnly);
     hookHistory();
     setupMenu();
 
