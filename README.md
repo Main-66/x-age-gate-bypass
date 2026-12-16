@@ -16,7 +16,10 @@
 
 **The server-side age-gate bypass for X (Twitter), built by [Main-66](https://github.com/Main-66).** A lightweight, dependency-free userscript that recovers EU/UK **server-stripped** age-restricted posts and sensitive tombstones **without a VPN or ID upload**. It detects restricted posts in your feed and renders the stripped photos, videos, GIFs, text, and quoted posts directly inside X — using the public **FxTwitter API**, with a **VxTwitter** mirror fallback when FxTwitter returns `NOT_FOUND` for a post that exists.
 
-Use any userscript manager you want — **Tampermonkey** or **Violentmonkey**. Default unlocked cards are **media-only**; toggle modes anytime from the userscript manager menu — no VPN, no ID verification, no code changes.
+Use any userscript manager you want — **Violentmonkey** (free and open-source, recommended) or **Tampermonkey**. Default unlocked cards are **media-only**; toggle modes anytime from the userscript manager menu — no VPN, no ID verification, no code changes.
+
+### 👉 [**Click Here to Install (`x-age-gate-bypass.user.js`)**](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
+*(Requires [Violentmonkey](https://violentmonkey.github.io/) or Tampermonkey)*
 
 <table>
 <tr><td><b>True server-side bypass</b></td><td>Recovers posts X strips at the server for unverified EU/UK accounts — no VPN, selfie, or government ID.</td></tr>
@@ -31,6 +34,17 @@ Use any userscript manager you want — **Tampermonkey** or **Violentmonkey**. D
 
 ## Quick Install
 
+### Violentmonkey (Firefox, LibreWolf, Floorp, Zen) ✅
+
+**Recommended — free and open-source.** Requires [Violentmonkey](https://violentmonkey.github.io/). X’s strict Content Security Policy (CSP) can block userscripts on Gecko-based browsers under default settings. If tombstones aren't detected or the unlock button never appears:
+
+1. Open **Violentmonkey Dashboard -> Settings -> Advanced**.
+2. Under `Injection mode: auto`, check:
+   * `☑ Synchronous <page> mode`
+   * `☑ Alternative <page> mode`
+   * `☑ Bypass CSP in Firefox`
+3. Hard-refresh X (`Ctrl + Shift + R`).
+
 ### Tampermonkey (Chrome, Edge, Brave, and other Chromium-based browsers)
 
 Click [**Install (`x-age-gate-bypass.user.js`)**](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js) — requires [Tampermonkey](https://www.tampermonkey.net/).
@@ -40,17 +54,6 @@ If the unlock button never appears or nothing happens when you click it, make su
 1. Right-click the **Tampermonkey** icon in your browser toolbar and select **“Manage Extension”**. *(Alternatively, go to `chrome://extensions/` and click **Details** on Tampermonkey.)*
 2. Find the **“Allow User Scripts”** toggle and turn it **ON**.
 3. Reload the X tab and try again.
-
-### Violentmonkey (Firefox, LibreWolf, Floorp, Zen) ✅
-
-Requires [Violentmonkey](https://violentmonkey.github.io/). X’s strict Content Security Policy (CSP) can block userscripts on Gecko-based browsers under default settings. If tombstones aren't detected or the unlock button never appears:
-
-1. Open **Violentmonkey Dashboard -> Settings -> Advanced**. 
-2. Under `Injection mode: auto`, check:
-   * `☑ Synchronous <page> mode`
-   * `☑ Alternative <page> mode`
-   * `☑ Bypass CSP in Firefox`
-3. Hard-refresh X (`Ctrl + Shift + R`).
 
 After installation:
 
@@ -88,7 +91,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 
 | Section | What's Covered |
 | ------- | -------------- |
-| [Quick Install](#quick-install) | Tampermonkey and Violentmonkey setup, including the “Allow User Scripts” and Firefox CSP fixes. |
+| [Quick Install](#quick-install) | Violentmonkey (recommended, open-source) and Tampermonkey setup, including the Firefox CSP and “Allow User Scripts” fixes. |
 | [How It Works](#how-it-works) | Why client-side GraphQL hooks fail under server-side stripping, and how the FxTwitter/VxTwitter fetch works. |
 | [Getting Started](#getting-started) | Unlock modes, menu toggles, media-only mode, and the force-unlock fallback. |
 | [Privacy & Security](#-privacy--security) | Zero dependencies, zero credential access, XSS-hardened DOM construction, and scoped `@connect` network access. |
