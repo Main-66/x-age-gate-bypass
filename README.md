@@ -1,7 +1,7 @@
 # 🔓 X (Twitter) Server-Side Age-Gate & Tombstone Bypass
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-2.1.5-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
+[![Version](https://img.shields.io/badge/version-2.1.6-brightgreen.svg)](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-orange.svg)](#privacy--security)
 
 A lightweight, dependency-free userscript that bypasses **server-stripped EU/UK age-restricted posts** and sensitive media tombstones on X (Twitter) **without a VPN or ID upload**.
@@ -31,7 +31,7 @@ However, under **EU Digital Services Act (DSA)** and **UK Online Safety Act** en
 * **Force-Unlock Menu Command:** Adds a `🔓 Force-Unlock Current Post URL` command to the userscript manager menu as a manual fallback if X updates its DOM structure.
 * **Full Media & Quote Support:** Renders multi-photo grids, native HTML5 video/GIF players, post text, and nested quoted tweets in native X dark-mode styling.
 * **Media-Only Mode (on by default):** Unlocked cards show only the photos/videos/GIFs — author header and post text are hidden. Toggle `✅ Media Only (hide text)` from your userscript manager menu to restore full text; text-only posts (no media) still show their text so a card is never blank.
-* **SPA-Aware Scanning:** Re-scans on X's internal navigation (`pushState` / `popstate`), on DOM mutations, and on a 3-second safety interval, so tombstones are detected wherever you scroll.
+* **SPA-Aware Scanning:** Re-scans on X's internal navigation (`pushState` / `popstate`), on DOM mutations (throttled to at most one scan per 600ms, with the full text-search fallback scoped to the primary column), and on a 3-second safety interval, so tombstones are detected wherever you scroll without slowing the timeline. Concurrent unlock fetches are capped at 3 so auto-unlock bursts don't flood the APIs.
 
 ---
 

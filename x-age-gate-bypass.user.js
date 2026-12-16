@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X (Twitter) Server-Side Age-Gate Bypass
 // @namespace    https://github.com/Main-66/x-age-gate-bypass
-// @version      2.1.5
+// @version      2.1.6
 // @description  Bypass server-stripped EU/UK age-restricted posts and sensitive tombstones on X (Twitter) without a VPN or ID verification using the public FxTwitter API (with VxTwitter fallback on NOT_FOUND). Default: unlock button below the tweet. Auto-unlock: replaces the tombstone in place. Unlocked cards are media-only by default (toggle from the userscript menu).
 // @author       Main-66
 // @license      MIT
@@ -153,12 +153,31 @@
     }
   };
 
+  // Cap concurrent Fx/Vx fetch sequences so auto-unlock bursts don't flood
+  // the APIs (which can slow or rate-limit every request).
+  const MAX_CONCURRENT_FETCHES = 3;
+  let activeFetches = 0;
+  const fetchWaiters = [];
+  const acquireFetchSlot = () => {
+    if (activeFetches < MAX_CONCURRENT_FETCHES) {
+      activeFetches++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => fetchWaiters.push(resolve));
+  };
+  const releaseFetchSlot = () => {
+    const next = fetchWaiters.shift();
+    if (next) next(); // slot transfers to the waiter, count unchanged
+    else activeFetches--;
+  };
+
   // Cache in-flight/successful fetches only. Failures are evicted at once so
   // "Click to retry" makes a fresh request instead of replaying the error for 60s.
   const fetchFxTweet = (tweetId, onRetryWait) => {
     if (fetchCache.has(tweetId)) return fetchCache.get(tweetId);
     let p;
     p = (async () => {
+      await acquireFetchSlot();
       try {
         const tweet = await fetchFxTweetWithRetry(tweetId, onRetryWait);
         setTimeout(() => {
@@ -168,6 +187,8 @@
       } catch (err) {
         if (fetchCache.get(tweetId) === p) fetchCache.delete(tweetId);
         throw err;
+      } finally {
+        releaseFetchSlot();
       }
     })();
     fetchCache.set(tweetId, p);
@@ -188,17 +209,23 @@
       node.closest('article') ||
       node;
 
-    // 1. Look for standard links
+    // 1. Timestamp link first: the main tweet's <time> sits in its own status
+    //    link and comes before quoted/reply embeds, so they can't steal the ID.
+    const timeLink = cell.querySelector('time')?.closest('a[href*="/status/"]');
+    const timeMatch = (timeLink?.getAttribute('href') || '').match(TWEET_URL_REGEX);
+    if (timeMatch) return timeMatch[1];
+
+    // 2. Look for standard links
     for (const a of cell.querySelectorAll('a[href*="/status/"]')) {
       const m = (a.getAttribute('href') || '').match(TWEET_URL_REGEX);
       if (m) return m[1];
     }
-    
-    // 2. Check the current URL (if we are on a single post page)
+
+    // 3. Check the current URL (if we are on a single post page)
     const urlMatch = location.pathname.match(TWEET_URL_REGEX);
     if (urlMatch) return urlMatch[1];
 
-    // 3. Fallback: Search the cell's outer HTML for any hidden /status/12345 pattern
+    // 4. Fallback: Search the cell's outer HTML for any hidden /status/12345 pattern
     const htmlMatch = cell.outerHTML.match(TWEET_URL_REGEX);
     if (htmlMatch) return htmlMatch[1];
 
@@ -427,8 +454,40 @@
   };
 
   // ---------- Ultimate Robust Scanner ----------
+  // Throttle observer-driven scans: X mutates constantly while scrolling, so
+  // coalesce bursts into at most one scan per 600ms (direct calls such as the
+  // 3s safety interval and the Scan Now menu command bypass the throttle).
+  let lastScanAt = 0;
+  let scanTimer = null;
+  const requestScan = () => {
+    if (scanTimer) return;
+    const wait = Math.max(0, 600 - (Date.now() - lastScanAt));
+    scanTimer = setTimeout(() => {
+      scanTimer = null;
+      scanDOM();
+    }, wait);
+  };
+
+  // Keep only innermost candidates: a candidate is outer iff it is an
+  // ancestor of another candidate. Walking parent chains is O(depth) per
+  // cell, unlike the old O(n^2) pairwise contains() filter.
+  const dedupeInnermost = (cells) => {
+    const unique = [...new Set(cells)];
+    const candidateSet = new Set(unique);
+    const outer = new Set();
+    for (const cell of unique) {
+      let p = cell.parentElement;
+      while (p) {
+        if (candidateSet.has(p)) outer.add(p);
+        p = p.parentElement;
+      }
+    }
+    return unique.filter((c) => !outer.has(c));
+  };
+
   const scanDOM = () => {
     if (document.visibilityState === 'hidden') return;
+    lastScanAt = Date.now();
 
     checkProfileGate();
 
@@ -437,12 +496,16 @@
       '[data-testid="cellInnerDiv"], article, [role="alert"], [data-testid="tweet"]'
     ));
 
-    // 2. Fallback text search
-    const allTextNodes = document.querySelectorAll('div, span');
+    // 2. Fallback text search, scoped to the primary column (tweets live
+    //    there; this skips the sidebar/nav subtrees entirely).
+    const sweepRoot = document.querySelector('[data-testid="primaryColumn"]') || document.body;
+    const allTextNodes = sweepRoot.querySelectorAll('div, span');
+    const fallbackContainers = new Set();
     for (const el of allTextNodes) {
       if (el.children.length > 3) continue;
       const text = el.textContent || '';
       if (GATE_REGEX.test(text)) {
+        if (el.closest('[data-x-agegate="1"]')) continue; // already our UI
         let container = el;
         while (container.parentElement && container.parentElement.tagName !== 'BODY') {
           if (container.matches('[data-testid="cellInnerDiv"], article, [role="alert"], [data-testid="tweet"]')) {
@@ -453,16 +516,15 @@
         if (container === document.body) {
           container = el.parentElement?.parentElement;
         }
-        if (container && !cells.includes(container)) {
+        if (container && !fallbackContainers.has(container)) {
+          fallbackContainers.add(container);
           cells.push(container);
         }
       }
     }
 
     // 3. Deduplicate nested containers (keep only the innermost specific container)
-    cells = cells.filter((cell) => {
-      return !cells.some((other) => other !== cell && cell.contains(other));
-    });
+    cells = dedupeInnermost(cells);
 
     for (const cell of cells) {
       const state = cellState.get(cell);
@@ -557,8 +619,8 @@
     if (location.href === lastUrl) return;
     lastUrl = location.href;
     log('Navigation →', lastUrl);
-    setTimeout(scanDOM, 400);
-    setTimeout(scanDOM, 1200);
+    setTimeout(requestScan, 400);
+    setTimeout(requestScan, 1200);
   };
 
   const hookHistory = () => {
@@ -579,19 +641,13 @@
     hookHistory();
     setupMenu();
 
-    let timer = null;
-    const debouncedScan = () => {
-      if (timer) return;
-      timer = setTimeout(() => { timer = null; scanDOM(); }, 250);
-    };
-
-    new MutationObserver(debouncedScan).observe(document.documentElement, {
+    new MutationObserver(requestScan).observe(document.documentElement, {
       childList: true,
       subtree: true,
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') scanDOM();
+      if (document.visibilityState === 'visible') requestScan();
     });
 
     setInterval(scanDOM, 3000);
