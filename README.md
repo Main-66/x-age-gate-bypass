@@ -1,10 +1,6 @@
 # 🔓 X (Twitter) Server-Side Age-Gate & Tombstone Bypass
 
 <p align="center">
-  <a href="https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js">Install Script</a> | <a href="https://github.com/Main-66">Main-66</a>
-</p>
-<p align="center">
-  <a href="https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js"><img src="https://img.shields.io/badge/INSTALL-FFD700?style=for-the-badge" alt="Install"></a>
   <a href="https://github.com/Main-66/x-age-gate-bypass/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License: MIT"></a>
   <a href="https://github.com/Main-66"><img src="https://img.shields.io/badge/Built%20by-Main--66-blueviolet?style=for-the-badge" alt="Built by Main-66"></a>
   <a href="#privacy--security"><img src="https://img.shields.io/badge/dependencies-zero-green?style=for-the-badge" alt="Zero dependencies"></a>
