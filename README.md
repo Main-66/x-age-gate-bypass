@@ -31,9 +31,9 @@ Use any userscript manager you want — **Violentmonkey** (free and open-source,
 ### 👉 [**Click Here to Install (`x-age-gate-bypass.user.js`)**](https://github.com/Main-66/x-age-gate-bypass/raw/main/x-age-gate-bypass.user.js)
 *(Requires [Violentmonkey](https://violentmonkey.github.io/) or Tampermonkey)*
 
-### Violentmonkey (Firefox, LibreWolf, Floorp, Zen) ✅
+### Violentmonkey (Firefox, LibreWolf, Floorp, Zen) 
 
-**Recommended — free and open-source.** Requires [Violentmonkey](https://violentmonkey.github.io/). X’s strict Content Security Policy (CSP) can block userscripts on Gecko-based browsers under default settings. If tombstones aren't detected or the unlock button never appears:
+**Recommended ✅ open-source.** Requires [Violentmonkey](https://violentmonkey.github.io/). X’s strict Content Security Policy (CSP) can block userscripts on Gecko-based browsers under default settings. If tombstones aren't detected or the unlock button never appears:
 
 1. Open **Violentmonkey Dashboard -> Settings -> Advanced**.
 2. Under `Injection mode: auto`, check:
